@@ -1,4 +1,4 @@
-import {memo, useMemo} from 'react'
+import {memo, useMemo, useState} from 'react'
 import {Text as RNText, View} from 'react-native'
 import {AtUri} from '@atproto/syntax'
 import {RichText as RichTextAPI} from '@bsky/sdk/richtext'
@@ -12,34 +12,30 @@ import {sanitizeDisplayName} from '#/lib/strings/display-names'
 import {sanitizeHandle} from '#/lib/strings/handles'
 import {niceDate} from '#/lib/strings/time'
 import {
+  getShadowedPostRecord,
   POST_TOMBSTONE,
   type Shadow,
   usePostShadow,
 } from '#/state/cache/post-shadow'
 import {useProfileShadow} from '#/state/cache/profile-shadow'
-import {FeedFeedbackProvider, useFeedFeedback} from '#/state/feed-feedback'
 import {type ThreadItem} from '#/state/queries/usePostThread/types'
 import {useSession} from '#/state/session'
 import {type OnPostSuccessData} from '#/state/shell/composer'
 import {useMergedThreadgateHiddenReplies} from '#/state/threadgate-hidden-replies'
-import {type PostSource} from '#/state/unstable-post-source'
 import {PreviewableUserAvatar} from '#/view/com/util/UserAvatar'
 import {LikesStat} from '#/screens/PostThread/components/LikesStat'
+import {PostViewCount} from '#/screens/PostThread/components/PostViewCount'
 import {ThreadItemAnchorFollowButton} from '#/screens/PostThread/components/ThreadItemAnchorFollowButton'
 import {
   POST_NUMBER_INLINE_OFFSET,
   ThreadItemPostNumber,
   useHasThreadItemPostNumber,
 } from '#/screens/PostThread/components/ThreadItemPostNumber'
-import {
-  LINEAR_AVI_WIDTH,
-  OUTER_SPACE,
-  REPLY_LINE_WIDTH,
-} from '#/screens/PostThread/const'
+import {LINEAR_AVI_WIDTH, OUTER_SPACE} from '#/screens/PostThread/const'
 import {atoms as a, useTheme} from '#/alf'
 import {Button} from '#/components/Button'
 import {DebugFieldDisplay} from '#/components/DebugFieldDisplay'
-import {CalendarClock_Stroke2_Corner0_Rounded as CalendarClockIcon} from '#/components/icons/CalendarClock'
+import {CalendarClock_Stroke2_Corner0_Rounded as CalendarClockIcon} from '#/components/icons/Calendar'
 import {Trash_Stroke2_Corner0_Rounded as TrashIcon} from '#/components/icons/Trash'
 import {GalleryBleed} from '#/components/images/Gallery'
 import {Link} from '#/components/Link'
@@ -47,6 +43,7 @@ import {ContentHider} from '#/components/moderation/ContentHider'
 import {PostAlerts} from '#/components/moderation/PostAlerts'
 import * as ReportDialogMetadataContext from '#/components/moderation/ReportDialog/ReportDialogMetadataContext'
 import {type AppModerationCause} from '#/components/Pills'
+import {EditedLabel} from '#/components/Post/Edited'
 import {Embed, PostEmbedViewContext} from '#/components/Post/Embed'
 import {KnownLikers} from '#/components/Post/KnownLikers'
 import {TranslatedPost} from '#/components/Post/Translated'
@@ -60,20 +57,21 @@ import * as Skele from '#/components/Skeleton'
 import {Text} from '#/components/Typography'
 import {WhoCanReply} from '#/components/WhoCanReply'
 import {Features, useAnalytics} from '#/analytics'
+import {useFeedItemFeedback} from '#/features/feedFeedback'
 import {useActorStatus} from '#/features/liveNow'
 import {app} from '#/lexicons'
 import * as bsky from '#/types/bsky'
 
 export function ThreadItemAnchor({
   item,
+  showViewCount = false,
   onPostSuccess,
   threadgateRecord,
-  postSource,
 }: {
   item: Extract<ThreadItem, {type: 'threadPost'}>
+  showViewCount?: boolean
   onPostSuccess?: (data: OnPostSuccessData) => void
   threadgateRecord?: app.bsky.feed.threadgate.Main
-  postSource?: PostSource
 }) {
   const postShadow = usePostShadow(item.value.post)
   const threadRootUri = item.value.post.record.reply?.root?.uri || item.uri
@@ -87,11 +85,11 @@ export function ThreadItemAnchor({
     <ReportDialogMetadataContext.Provider key={postShadow.uri}>
       <ThreadItemAnchorInner
         item={item}
+        showViewCount={showViewCount}
         isRoot={isRoot}
         postShadow={postShadow}
         onPostSuccess={onPostSuccess}
         threadgateRecord={threadgateRecord}
-        postSource={postSource}
       />
     </ReportDialogMetadataContext.Provider>
   )
@@ -107,6 +105,7 @@ function ThreadItemAnchorDeleted({isRoot}: {isRoot: boolean}) {
       <View
         style={[
           {
+            marginHorizontal: 8,
             paddingHorizontal: OUTER_SPACE,
             paddingBottom: OUTER_SPACE,
           },
@@ -145,15 +144,24 @@ function ThreadItemAnchorParentReplyLine({isRoot}: {isRoot: boolean}) {
   const t = useTheme()
 
   return !isRoot ? (
-    <View style={[a.pl_lg, a.flex_row, a.pb_xs, {height: a.pt_lg.paddingTop}]}>
-      <View style={{width: 42}}>
+    <View
+      style={[
+        a.flex_row,
+        {
+          marginHorizontal: 8,
+          paddingHorizontal: OUTER_SPACE,
+          paddingVertical: 2,
+          height: 12,
+        },
+      ]}>
+      <View style={{width: LINEAR_AVI_WIDTH}}>
         <View
           style={[
+            a.mx_auto,
+            a.flex_1,
             {
-              width: REPLY_LINE_WIDTH,
-              marginLeft: 'auto',
-              marginRight: 'auto',
-              flexGrow: 1,
+              width: 2.5,
+              borderRadius: 2,
               backgroundColor: t.palette.primary_200,
             },
           ]}
@@ -165,29 +173,34 @@ function ThreadItemAnchorParentReplyLine({isRoot}: {isRoot: boolean}) {
 
 const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
   item,
+  showViewCount,
   isRoot,
   postShadow,
   onPostSuccess,
   threadgateRecord,
-  postSource,
 }: {
   item: Extract<ThreadItem, {type: 'threadPost'}>
+  showViewCount: boolean
   isRoot: boolean
   postShadow: Shadow<app.bsky.feed.defs.PostView>
   onPostSuccess?: (data: OnPostSuccessData) => void
   threadgateRecord?: app.bsky.feed.threadgate.Main
-  postSource?: PostSource
 }) {
   const t = useTheme()
   const ax = useAnalytics()
   const {t: l} = useLingui()
   const {openComposer} = useOpenComposer()
-  const {currentAccount, hasSession} = useSession()
-  const feedFeedback = useFeedFeedback(postSource?.feedSourceInfo, hasSession)
+  const {currentAccount} = useSession()
+  const feedItem = useFeedItemFeedback()
   const formatPostStatCount = useFormatPostStatCount()
 
   const post = postShadow
-  const record = item.value.post.record
+  const hasEngagement =
+    post.repostCount !== 0 ||
+    post.likeCount !== 0 ||
+    post.quoteCount !== 0 ||
+    post.bookmarkCount !== 0
+  const record = getShadowedPostRecord(postShadow, item.value.post.record)
   const postNumbering = item.value
   const showPostNumber = useHasThreadItemPostNumber(postNumbering)
   const moderation = item.moderation
@@ -238,21 +251,6 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
   const showFollowButton =
     currentAccount?.did !== post.author.did && !onlyFollowersCanReply
 
-  const viaRepost = useMemo(() => {
-    const reason = postSource?.post.reason
-
-    if (
-      bsky.isType(app.bsky.feed.defs.reasonRepost, reason) &&
-      reason.uri &&
-      reason.cid
-    ) {
-      return {
-        uri: reason.uri,
-        cid: reason.cid,
-      }
-    }
-  }, [postSource])
-
   const onPressReply = useNonReactiveCallback(() => {
     openComposer({
       replyTo: {
@@ -268,14 +266,7 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
       logContext: 'PostReply',
     })
 
-    if (postSource) {
-      feedFeedback.sendInteraction({
-        item: post.uri,
-        event: 'app.bsky.feed.defs#interactionReply',
-        feedContext: postSource.post.feedContext,
-        reqId: postSource.post.reqId,
-      })
-    }
+    feedItem.send('app.bsky.feed.defs#interactionReply')
   })
 
   const onOpenAuthor = () => {
@@ -283,16 +274,9 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
       uri: post.uri,
       authorDid: post.author.did,
       logContext: 'PostThreadItem',
-      feedDescriptor: feedFeedback.feedDescriptor,
+      feedDescriptor: feedItem.feedDescriptor,
     })
-    if (postSource) {
-      feedFeedback.sendInteraction({
-        item: post.uri,
-        event: 'app.bsky.feed.defs#clickthroughAuthor',
-        feedContext: postSource.post.feedContext,
-        reqId: postSource.post.reqId,
-      })
-    }
+    feedItem.send('app.bsky.feed.defs#clickthroughAuthor')
   }
 
   const onOpenEmbed = () => {
@@ -300,16 +284,9 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
       uri: post.uri,
       authorDid: post.author.did,
       logContext: 'PostThreadItem',
-      feedDescriptor: feedFeedback.feedDescriptor,
+      feedDescriptor: feedItem.feedDescriptor,
     })
-    if (postSource) {
-      feedFeedback.sendInteraction({
-        item: post.uri,
-        event: 'app.bsky.feed.defs#clickthroughEmbed',
-        feedContext: postSource.post.feedContext,
-        reqId: postSource.post.reqId,
-      })
-    }
+    feedItem.send('app.bsky.feed.defs#clickthroughEmbed')
   }
 
   return (
@@ -322,7 +299,8 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
             t.atoms.bg_contrast_25,
             {
               marginHorizontal: 8,
-              marginVertical: 4,
+              marginTop: isRoot ? 4 : 1,
+              marginBottom: 4,
               paddingHorizontal: OUTER_SPACE,
               paddingTop: 14,
               paddingBottom: 8,
@@ -434,19 +412,18 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
                     viewContext={PostEmbedViewContext.ThreadHighlighted}
                     onOpen={onOpenEmbed}
                     post={post}
-                    feedDescriptor={feedFeedback.feedDescriptor}
+                    feedDescriptor={feedItem.feedDescriptor}
                   />
                 </View>
               )}
             </ContentHider>
             <ExpandedPostDetails
               post={item.value.post}
+              editedAt={post.editedAt}
               isThreadAuthor={isThreadAuthor}
+              showViewCount={showViewCount}
             />
-            {post.repostCount !== 0 ||
-            post.likeCount !== 0 ||
-            post.quoteCount !== 0 ||
-            post.bookmarkCount !== 0 ? (
+            {hasEngagement ? (
               // Show this section unless we're *sure* it has no engagement.
               <View
                 style={[
@@ -530,24 +507,21 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
             <View
               style={[
                 a.pb_2xs,
+                !hasEngagement && a.pt_sm,
                 {
                   marginLeft: 0,
                 },
               ]}>
-              <FeedFeedbackProvider value={feedFeedback}>
-                <PostControls
-                  big
-                  post={postShadow}
-                  record={record}
-                  richText={richText}
-                  onPressReply={onPressReply}
-                  logContext="PostThreadItem"
-                  threadgateRecord={threadgateRecord}
-                  feedContext={postSource?.post?.feedContext}
-                  reqId={postSource?.post?.reqId}
-                  viaRepost={viaRepost}
-                />
-              </FeedFeedbackProvider>
+              <PostControls
+                big
+                post={postShadow}
+                record={record}
+                richText={richText}
+                onPressReply={onPressReply}
+                logContext="PostThreadItem"
+                threadgateRecord={threadgateRecord}
+                postNumbering={postNumbering}
+              />
             </View>
             <DebugFieldDisplay subject={post} />
           </View>
@@ -559,45 +533,114 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
 
 function ExpandedPostDetails({
   post,
+  editedAt,
   isThreadAuthor,
+  showViewCount,
 }: {
   post: Extract<ThreadItem, {type: 'threadPost'}>['value']['post']
+  editedAt: string | undefined
   isThreadAuthor: boolean
+  showViewCount: boolean
 }) {
   const t = useTheme()
   const {i18n} = useLingui()
   const isRootPost = !('reply' in post.record)
   const via = getPostVia(post.record)
 
+  const [widths, setWidths] = useState({
+    available: 0,
+    date: 0,
+    meta: 0,
+    reply: 0,
+  })
+  const hasMeta = widths.meta > 0
+  const wrapMeta =
+    hasMeta &&
+    widths.available > 0 &&
+    widths.date + a.gap_md.gap + widths.meta + widths.reply > widths.available
+
+  const wrapReply =
+    widths.reply > 0 &&
+    widths.available > 0 &&
+    widths.date + widths.reply > widths.available
+
+  function measure(part: keyof typeof widths, width: number) {
+    setWidths(prev => (prev[part] === width ? prev : {...prev, [part]: width}))
+  }
+
+  const meta =
+    showViewCount || editedAt ? (
+      <View
+        key="meta"
+        style={[
+          {maxWidth: '100%'},
+          wrapMeta && !wrapReply
+            ? {width: '100%'}
+            : {marginLeft: hasMeta && !wrapMeta ? a.gap_md.gap : 0},
+        ]}>
+        <View
+          onLayout={e => measure('meta', e.nativeEvent.layout.width)}
+          style={[
+            a.flex_row,
+            a.flex_wrap,
+            a.align_center,
+            a.gap_md,
+            a.self_start,
+            {maxWidth: '100%'},
+          ]}>
+          {showViewCount && <PostViewCount key={post.uri} post={post} />}
+          {editedAt && <EditedLabel post={post} />}
+        </View>
+      </View>
+    ) : null
+  const reply = isRootPost ? (
+    <View
+      key="reply"
+      onLayout={e => measure('reply', e.nativeEvent.layout.width)}
+      style={{marginLeft: 'auto', paddingLeft: a.gap_md.gap, maxWidth: '100%'}}>
+      <WhoCanReply post={post} isThreadAuthor={isThreadAuthor} plain />
+    </View>
+  ) : null
+
   return (
     <View style={[a.gap_md, a.pt_md, a.align_start]}>
       <BackdatedPostIndicator post={post} />
       <View
+        onLayout={e => measure('available', e.nativeEvent.layout.width)}
         style={[
           a.self_stretch,
           a.flex_row,
           a.align_center,
           a.flex_wrap,
-          a.gap_md,
+          {rowGap: a.gap_sm.gap},
         ]}>
-        <Text
-          emoji
-          style={[a.text_sm, t.atoms.text_contrast_medium, {maxWidth: '100%'}]}>
-          {niceDate(i18n, post.indexedAt, 'dot separated')}
-          {via && (
-            <>
-              {' · '}
-              <Trans comment="Names the app a post was made with, e.g. “via Klearsky”">
-                via {via}
-              </Trans>
-            </>
-          )}
-        </Text>
-        {isRootPost && (
-          <View style={{marginLeft: 'auto'}}>
-            <WhoCanReply post={post} isThreadAuthor={isThreadAuthor} plain />
-          </View>
-        )}
+        <View
+          style={[
+            a.flex_row,
+            a.align_center,
+            wrapReply && {width: '100%'},
+            {maxWidth: '100%'},
+          ]}>
+          <Text
+            emoji
+            onLayout={e => measure('date', e.nativeEvent.layout.width)}
+            style={[
+              a.text_sm,
+              t.atoms.text_contrast_medium,
+              {maxWidth: '100%'},
+            ]}>
+            {niceDate(i18n, post.indexedAt, 'dot separated')}
+            {via && (
+              <>
+                {' · '}
+                <Trans comment="Names the app a post was made with, e.g. “via Klearsky”">
+                  via {via}
+                </Trans>
+              </>
+            )}
+          </Text>
+        </View>
+        {wrapMeta && !wrapReply ? [reply, meta] : [meta, reply]}
       </View>
     </View>
   )

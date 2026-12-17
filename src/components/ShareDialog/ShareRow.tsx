@@ -1,5 +1,5 @@
-import {useState} from 'react'
-import {ScrollView, View} from 'react-native'
+import {Fragment, useEffect, useRef, useState} from 'react'
+import {AppState, ScrollView, View} from 'react-native'
 import {useLingui} from '@lingui/react/macro'
 
 import {atoms as a, tokens, useTheme} from '#/alf'
@@ -9,10 +9,25 @@ import {type Props as SVGIconProps} from '#/components/icons/common'
 import * as Toast from '#/components/Toast'
 import {Text} from '#/components/Typography'
 import {useAnalytics} from '#/analytics'
-import {type ShareContent, type SharePlatformId} from './catalog'
+import {
+  SHARE_PLATFORMS,
+  type ShareContent,
+  type SharePlatformId,
+} from './catalog'
 import {SHEET_GUTTER} from './const'
-import {hasPasteFallback, needsPaste, openSharePlatform} from './share'
-import {SharePlatformIcon, useSharePlatformLabel} from './SharePlatformIcon'
+import {
+  hasPasteFallback,
+  needsPaste,
+  openSharePlatform,
+  OpenSharePlatformError,
+} from './share'
+import {
+  type BrandAppearance,
+  BrandIcon,
+  SharePlatformIcon,
+  useSharePlatformLabel,
+} from './SharePlatformIcon'
+import {type ShareSubject} from './types'
 
 /**
  * The tile's circle. The icons and logos inside are sized on their own, so
@@ -28,11 +43,21 @@ const GAP = tokens.space.sm
  */
 const COLUMNS = 4.5
 /**
- * How long the "paste it" toast stays up after the sheet closes, before the
- * app opens. Long enough to read; once the app is open, Bluesky is in the
- * background and the toast can't be seen.
+ * How long the "paste it" hint shows in the sheet before it closes and the app
+ * opens. Long enough to read; once the app is open, Bluesky is in the
+ * background and a hint there can't be seen.
  */
 const PASTE_HINT_MS = 800
+
+/** A brand tile in the apps row. See `appTiles` on `ShareRow`. */
+export type ShareAppTile = Omit<ShareAction, 'icon' | 'active' | 'stayOpen'> & {
+  appearance: BrandAppearance
+  /**
+   * Shows the tile before this platform, or where it would be if it isn't
+   * installed. At the start of the row if unset.
+   */
+  before?: SharePlatformId
+}
 
 /**
  * A non-platform item in the row, e.g. "Copy link", drawn as a neutral tile.
@@ -61,84 +86,141 @@ function getItemWidth(rowWidth: number) {
 }
 
 /**
- * Two rows: the apps to share a post to, then neutral actions like "Copy
- * link". Each scrolls edge to edge, so this sits directly in the sheet's
- * padded content.
+ * Where an app tile goes among the platforms, as the index of the platform it
+ * comes before.
+ */
+function getAppTileIndex(
+  tile: ShareAppTile,
+  platformIds: readonly SharePlatformId[],
+) {
+  const {before} = tile
+  if (!before) return 0
+  const order = (id: SharePlatformId) =>
+    SHARE_PLATFORMS.findIndex(p => p.id === id)
+  const index = platformIds.findIndex(id => order(id) >= order(before))
+  return index === -1 ? platformIds.length : index
+}
+
+/**
+ * Two rows: the apps to share to, then neutral actions like "Copy link".
+ * Each scrolls edge to edge, so this sits directly in the sheet's padded
+ * content.
  */
 export function ShareRow({
   platformIds,
+  appTiles = [],
   actions = [],
-  content,
-  uri,
-  authorDid,
+  subject,
   onShare,
+  onPasteHint,
 }: {
   /** Which platforms to show, in order. Usually the installed ones. */
   platformIds: readonly SharePlatformId[]
+  /**
+   * Brand tiles in the apps row that open something of ours rather than a
+   * share link, like the Instagram story screen. Placed by their `before`.
+   */
+  appTiles?: ShareAppTile[]
   /** Actions shown in the second row, under the platforms. */
   actions?: ShareAction[]
-  /** What to fill in when an app opens. */
-  content: ShareContent
-  /** The post's AT URI, for metrics. */
-  uri: string
-  authorDid: string
+  /** What's shared: filled in when an app opens, and logged. */
+  subject: ShareSubject
   /** Runs when an app is picked, after it's logged. */
   onShare: () => void
+  /**
+   * Shows a hint in the sheet, e.g. "Link copied – paste it in Discord". A
+   * toast would be hidden behind the sheet.
+   */
+  onPasteHint: (message: string) => void
 }) {
   const ax = useAnalytics()
   const {t: l} = useLingui()
   const control = useDialogContext()
   const [itemWidth, setItemWidth] = useState(MIN_ITEM_WIDTH)
+  /**
+   * The timer that closes the sheet and opens the app after the paste hint.
+   * Set while the hint shows, so a second tap doesn't open two apps.
+   */
+  const pasteTimeout = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  /*
+   * The sheet unmounts this row when it closes. If that happens during the
+   * hint (swipe, backdrop, a chat), the timer would queue the app launch on a
+   * closed sheet, and it would fire the next time the sheet opens.
+   */
+  useEffect(() => () => clearTimeout(pasteTimeout.current), [])
 
   const onPressPlatform = (
     id: SharePlatformId,
     label: string,
     position: number,
   ) => {
+    if (pasteTimeout.current) return
     ax.metric('share:press:platform', {
-      uri,
-      authorDid,
+      uri: subject.uri,
+      authorDid: subject.authorDid,
+      subjectType: subject.type,
       platform: id,
       position,
     })
-    const onOpenFailed = () => {
+    const onOpenFailed = (error: unknown) => {
       ax.metric('share:platform:openFailed', {
-        uri,
-        authorDid,
+        uri: subject.uri,
+        authorDid: subject.authorDid,
+        subjectType: subject.type,
         platform: id,
+        step: error instanceof OpenSharePlatformError ? error.step : 'unknown',
+        error: error instanceof Error ? error.message : String(error),
+        appState: AppState.currentState ?? undefined,
       })
       Toast.show(l`Couldn’t open ${label}`, {type: 'error'})
     }
-    const showPasteHint = () => {
-      Toast.show(l`Link copied – paste it in ${label}`, {type: 'success'})
-    }
+    const content: ShareContent = {url: subject.url, title: subject.title}
+    const pasteHint = l`Link copied – paste it in ${label}`
     const openWithPaste = () => {
       openSharePlatform(id, content, {paste: true}).catch(onOpenFailed)
     }
     const open = () => {
-      openSharePlatform(id, content).catch(() => {
-        if (!hasPasteFallback(id)) return onOpenFailed()
-        // The share link didn't open, so we're still here to show the hint
-        showPasteHint()
+      openSharePlatform(id, content).catch(error => {
+        if (!hasPasteFallback(id)) return onOpenFailed(error)
+        // The sheet has closed, but the share link didn't open, so we're still here to see a toast
+        Toast.show(pasteHint, {type: 'success'})
         setTimeout(openWithPaste, PASTE_HINT_MS)
       })
     }
     if (needsPaste(id)) {
-      showPasteHint()
-      control.close(() => setTimeout(openWithPaste, PASTE_HINT_MS))
+      onPasteHint(pasteHint)
+      pasteTimeout.current = setTimeout(
+        () => control.close(openWithPaste),
+        PASTE_HINT_MS,
+      )
     } else {
       control.close(open)
     }
     onShare()
   }
 
-  const onPressAction = (action: ShareAction) => {
+  const onPressAction = (action: Pick<ShareAction, 'stayOpen' | 'onPress'>) => {
     if (action.stayOpen) {
       action.onPress()
     } else {
+      // Picking an action instead cancels the app the hint is waiting to open
+      clearTimeout(pasteTimeout.current)
       control.close(action.onPress)
     }
   }
+
+  const appTilesAt = (index: number) =>
+    appTiles
+      .filter(tile => getAppTileIndex(tile, platformIds) === index)
+      .map(tile => (
+        <ShareAppButton
+          key={tile.id}
+          tile={tile}
+          width={itemWidth}
+          onPress={() => onPressAction(tile)}
+        />
+      ))
 
   return (
     <View
@@ -149,16 +231,19 @@ export function ShareRow({
         {marginHorizontal: SHEET_GUTTER * -1},
       ]}
       onLayout={e => setItemWidth(getItemWidth(e.nativeEvent.layout.width))}>
-      {platformIds.length > 0 && (
+      {appTiles.length + platformIds.length > 0 && (
         <TileRow>
           {platformIds.map((id, index) => (
-            <SharePlatformButton
-              key={id}
-              id={id}
-              width={itemWidth}
-              onPress={label => onPressPlatform(id, label, index)}
-            />
+            <Fragment key={id}>
+              {appTilesAt(index)}
+              <SharePlatformButton
+                id={id}
+                width={itemWidth}
+                onPress={label => onPressPlatform(id, label, index)}
+              />
+            </Fragment>
           ))}
+          {appTilesAt(platformIds.length)}
         </TileRow>
       )}
       <TileRow>
@@ -260,6 +345,36 @@ function SharePlatformButton({
         <>
           <SharePlatformIcon id={id} size={ICON_SIZE} pressed={pressed} />
           <TileLabel>{label}</TileLabel>
+        </>
+      )}
+    </Button>
+  )
+}
+
+function ShareAppButton({
+  tile,
+  width,
+  onPress,
+}: {
+  tile: ShareAppTile
+  width: number
+  onPress: () => void
+}) {
+  return (
+    <Button
+      testID={`shareApp-${tile.id}`}
+      label={tile.accessibilityLabel ?? tile.label}
+      onPress={onPress}
+      style={[a.flex_col, a.gap_xs, a.justify_start, a.align_center, {width}]}>
+      {({pressed}) => (
+        <>
+          <BrandIcon
+            appearance={tile.appearance}
+            gradientId={`share-app-${tile.id}`}
+            size={ICON_SIZE}
+            pressed={pressed}
+          />
+          <TileLabel>{tile.label}</TileLabel>
         </>
       )}
     </Button>

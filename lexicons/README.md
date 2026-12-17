@@ -1,40 +1,48 @@
 # Lexicons
 
 Published schemas are fetched with `pnpm lexicons:update`; use a scoped manifest
-to exclude the locally maintained exceptions below. `lexicons.json` pins
-each schema's URI and CID, and `pnpm lexicons:verify` checks the installed files
-against it. Do not hand-edit published schemas.
+to exclude `app.bsky.embed.external` (see below). `lexicons.json` pins each
+published schema's URI and CID, and `pnpm lexicons:verify` checks the installed
+files against it. Do not hand-edit published schemas.
+
+Unpublished schemas, such as the `app.bsky.unspecced` ones, are plain files in
+this directory and are not listed in `lexicons.json`. `pnpm lexicons:generate`
+builds them like any other file.
 
 ## Local extension: `app.bsky.embed.external`
 
-This schema matches upstream `lexicons-overrides/app/bsky/embed/external.json`
-at atproto `f0653de696169e16dc003f11877b9eb0ae6533c0`, which is ahead of the
-published schema record: it adds `viewGallery.photoCount` (atproto PR 5880),
-plus `viewLivestream.lastSeenAt` and `viewArticlePublication.viewer` (atproto PR
-5893). Its manifest CID is a locally calculated content-integrity pin, not the
-published record CID. Exclude it from scoped updates until the published schema
-includes these fields.
+This schema is a copy of `lexicons/app/bsky/embed/external.json` from
+[bluesky-social/bsky](https://github.com/bluesky-social/bsky) `main` at
+`d92c6fe74100d33b5250f076b767e6bb8cea9026`, which is ahead of the published
+schema record (it adds article and gallery `viewer` state, `providerId`,
+`view.data`, `knownLikers`/`knownLikerCount`, and
+`knownSubscribers`/`knownSubscriberCount`, among others). It is reformatted to
+the installer's layout and omits the deprecated article and gallery `likers`
+previews, which nothing reads and the appview no longer sends. Its manifest CID
+is calculated from this file, not the published record CID. Exclude it from
+scoped updates until the published schema includes these fields.
 
 ## Unpublished Atmosphere schemas
 
 The `app.bsky.unspecced` namespace is intentionally unpublished (it is a DNS
 carveout upstream, and resolving it is a CI violation there), so the installer
-cannot fetch it. These schemas are copied from merged upstream sources:
+cannot fetch it. These schemas are files only, with no `lexicons.json` entry.
+The `getAtmosphere*` schemas are copied from `lexicons/app/bsky/unspecced/` in
+bluesky-social/bsky `main` at `d92c6fe74100d33b5250f076b767e6bb8cea9026`. Only
+the schemas the app calls are copied; `getAtmosphereTimeline` (v1) is
+intentionally omitted in favor of `getAtmosphereTimelineV2`.
 
-- `lexicons-overrides/app/bsky/unspecced/getAtmosphereExploreTab.json` at atproto
-  `a704f10c040a989244cfa578e65f006ff7de0f83` (from atproto PR 5892)
-- `lexicons-overrides/app/bsky/unspecced/getAtmosphereApps.json` at atproto
-  `a704f10c040a989244cfa578e65f006ff7de0f83` (from atproto PR 5892)
-- `lexicons-overrides/app/bsky/unspecced/getAtmosphereTimelineV2.json` at atproto
-  `f0653de696169e16dc003f11877b9eb0ae6533c0` (from atproto PR 5893)
-- `lexicons-overrides/app/bsky/unspecced/getAtmosphereRecordViews.json` at atproto
-  `3fb2578a59813b3183fb1e443120e25a43ab4aba` (from atproto PR 5860)
+`getAtmosphereRecommendedActivity` also includes the optional per-item
+`feedContext` field from [atproto PR 6087](https://github.com/bluesky-social/atproto/pull/6087),
+merged at `1537f6b529a86a6596eb6bacd646fdb971277e6f`.
 
-In `lexicons.json`, their `cid` values are locally calculated content-integrity
-pins, not published record CIDs, and their `uri` values are only installer
-compatibility hints, not published record locations. An unscoped network update
-will fail when it tries to fetch these schemas. Update them from upstream JSON
-and compute each local CID with `cidForLex` from `@atproto/lex-cbor`.
+Other `app.bsky.unspecced` schemas are not synced from bsky `main`: some there
+lack fields the app uses (such as `recIdStr`) that atproto still adds through
+`lexicons-overrides`.
+
+To update one, copy the upstream JSON over the file. Don't add these schemas to
+`lexicons.json`: the installer would try to fetch them from the network, and
+`pnpm lexicons:update` fails when it can't.
 
 The authenticated Activity timeline (`getAtmosphereTimelineV2`) uses the
 session's appview client. Its feed contains activity items, actor groups, and

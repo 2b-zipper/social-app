@@ -2,6 +2,7 @@ import {i18n} from '@lingui/core'
 import {I18nProvider} from '@lingui/react'
 import {fireEvent, render} from '@testing-library/react-native'
 
+import {BetaFeaturesFeedbackDialog} from '#/screens/Settings/components/BetaFeaturesFeedbackDialog'
 import {AtmosphereScreen} from './index'
 
 type ChildrenProps = {children?: React.ReactNode; testID?: string}
@@ -31,27 +32,33 @@ jest.mock('#/alf', () => ({
   }),
 }))
 let mockEnabled = true
+const mockMetric = jest.fn()
 jest.mock('#/analytics', () => ({
   useAnalytics: () => ({
+    metric: mockMetric,
     features: {
       enabled: () => mockEnabled,
-      AtmosphereScreenEnable: 'AtmosphereScreenEnable',
+      AtmosphereScreenEnable: 'atmosphere_screen:enable',
     },
   }),
 }))
+jest.mock('@react-navigation/native', () => {
+  const {useEffect} = jest.requireActual<typeof import('react')>('react')
+  return {
+    // Focused once on mount, like the real one with a stable callback
+    useFocusEffect: (effect: React.EffectCallback) =>
+      useEffect(effect, [effect]),
+  }
+})
 jest.mock('#/view/screens/NotFound', () => {
   const {View} = jest.requireActual('react-native')
   return {NotFoundScreen: () => <View testID="notFoundScreen" />}
 })
-jest.mock('./ExploreTab', () => {
+jest.mock('./ActivityTab', () => {
   const {Pressable, Text, View} = jest.requireActual('react-native')
   return {
-    AtmosphereExploreTab: ({
-      onPressSeeMoreApps,
-    }: {
-      onPressSeeMoreApps?: () => void
-    }) => (
-      <View testID="atmosphereExploreTab">
+    ActivityTab: ({onPressSeeMoreApps}: {onPressSeeMoreApps?: () => void}) => (
+      <View testID="activityFeedTab">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="See more apps"
@@ -62,14 +69,6 @@ jest.mock('./ExploreTab', () => {
       </View>
     ),
   }
-})
-jest.mock('./ActivityTab', () => {
-  const {View} = jest.requireActual('react-native')
-  return {ActivityTab: () => <View testID="activityTab" />}
-})
-jest.mock('./DiscoverTab', () => {
-  const {View} = jest.requireActual('react-native')
-  return {AtmosphereDiscoverTab: () => <View testID="atmosphereDiscoverTab" />}
 })
 jest.mock('./AppsTab', () => {
   const {View} = jest.requireActual('react-native')
@@ -84,10 +83,14 @@ jest.mock('#/view/com/pager/Pager', () => {
       children,
       initialPage = 0,
       renderTabBar,
+      onTabPressed,
+      onPageSelected,
       testID,
       ref,
     }: React.PropsWithChildren<{
       initialPage?: number
+      onTabPressed?: (index: number) => void
+      onPageSelected?: (index: number) => void
       renderTabBar: (props: {
         selectedPage: number
         onSelect: (index: number) => void
@@ -98,9 +101,16 @@ jest.mock('#/view/com/pager/Pager', () => {
       ref?: React.Ref<{setPage: (index: number) => void}>
     }>) => {
       const [selectedPage, setSelectedPage] = React.useState(initialPage)
-      React.useImperativeHandle(ref, () => ({setPage: setSelectedPage}))
+      const setPage = (index: number) => {
+        setSelectedPage(index)
+        onPageSelected?.(index)
+      }
+      React.useImperativeHandle(ref, () => ({setPage}))
       const pages = React.Children.toArray(children)
-      const onSelect = (index: number) => setSelectedPage(index)
+      const onSelect = (index: number) => {
+        onTabPressed?.(index)
+        setPage(index)
+      }
       return (
         <View testID={testID}>
           {renderTabBar({
@@ -159,7 +169,7 @@ jest.mock('#/components/Layout', () => {
       BackButton: () => null,
       Content: ({children}: ChildrenProps) => <>{children}</>,
       TitleText: ({children}: ChildrenProps) => <Text>{children}</Text>,
-      Slot: () => null,
+      Slot: ({children}: ChildrenProps) => <>{children}</>,
     },
   }
 })
@@ -168,6 +178,69 @@ jest.mock('#/components/Typography', () => {
     jest.requireActual<typeof import('react-native')>('react-native')
   return {Text}
 })
+
+jest.mock('#/components/Button', () => {
+  const {Pressable, Text} =
+    jest.requireActual<typeof import('react-native')>('react-native')
+  return {
+    Button: ({
+      children,
+      testID,
+      label,
+      onPress,
+    }: ChildrenProps & {label: string; onPress: () => void}) => (
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint=""
+        onPress={onPress}>
+        {children}
+      </Pressable>
+    ),
+    ButtonIcon: () => null,
+    ButtonText: Text,
+  }
+})
+jest.mock('#/components/Dialog', () => {
+  const {useState} = jest.requireActual<typeof import('react')>('react')
+  const {View} =
+    jest.requireActual<typeof import('react-native')>('react-native')
+  return {
+    useDialogControl: () => {
+      const [isOpen, setIsOpen] = useState(false)
+      return {
+        isOpen,
+        open: () => setIsOpen(true),
+        close: () => setIsOpen(false),
+      }
+    },
+    Outer: ({
+      control,
+      children,
+      testID,
+    }: ChildrenProps & {control: {isOpen: boolean}}) =>
+      control.isOpen ? <View testID={testID}>{children}</View> : null,
+    Handle: () => null,
+    ScrollableInner: ({children}: ChildrenProps) => <>{children}</>,
+    Close: () => null,
+  }
+})
+jest.mock('#/screens/Settings/components/BetaFeaturesFeedbackDialog', () => {
+  const {Outer} = jest.requireMock<typeof import('#/components/Dialog')>(
+    '#/components/Dialog',
+  )
+  return {
+    BetaFeaturesFeedbackDialog: jest.fn(
+      ({
+        control,
+      }: {
+        control: import('#/components/Dialog').DialogControlProps
+      }) => <Outer control={control} testID="atmosphereFeedbackDialog" />,
+    ),
+  }
+})
+jest.mock('expo-image', () => ({Image: () => null}))
 
 i18n.loadAndActivate({locale: 'en', messages: {}})
 
@@ -184,6 +257,8 @@ function renderScreen() {
 
 beforeEach(() => {
   mockEnabled = true
+  mockMetric.mockClear()
+  jest.mocked(BetaFeaturesFeedbackDialog).mockClear()
 })
 
 describe('AtmosphereScreen', () => {
@@ -193,32 +268,99 @@ describe('AtmosphereScreen', () => {
 
     expect(screen.getByTestId('notFoundScreen')).toBeTruthy()
     expect(screen.queryByTestId('atmosphereScreen')).toBeNull()
+    expect(screen.queryByTestId('atmosphereInfoButton')).toBeNull()
+    expect(screen.queryByTestId('atmosphereFeedbackButton')).toBeNull()
+    expect(BetaFeaturesFeedbackDialog).not.toHaveBeenCalled()
+    expect(mockMetric).not.toHaveBeenCalled()
   })
 
-  it('defaults to Discover and switches between tabs', () => {
+  it.each(['Activity', 'Apps'])(
+    'opens, closes, and reopens the existing About dialog from %s',
+    tab => {
+      const screen = renderScreen()
+      fireEvent.press(screen.getByRole('tab', {name: tab}))
+
+      expect(screen.getAllByTestId('atmosphereInfoButton')).toHaveLength(1)
+      expect(screen.queryByTestId('aboutAtmosphereDialog')).toBeNull()
+      expect(screen.queryByText('Discover the Atmosphere')).toBeNull()
+
+      const infoButton = screen.getByRole('button', {
+        name: 'About the Atmosphere',
+      })
+      fireEvent.press(infoButton)
+      expect(screen.getByTestId('aboutAtmosphereDialog')).toBeTruthy()
+      expect(screen.getByText('What is the Atmosphere?')).toBeTruthy()
+
+      fireEvent.press(screen.getByRole('button', {name: 'Got it'}))
+      expect(screen.queryByTestId('aboutAtmosphereDialog')).toBeNull()
+
+      fireEvent.press(infoButton)
+      expect(screen.getByTestId('aboutAtmosphereDialog')).toBeTruthy()
+      expect(
+        mockMetric.mock.calls.filter(
+          ([event]) => event === 'atmosphere:info:press',
+        ),
+      ).toEqual([
+        ['atmosphere:info:press', {}],
+        ['atmosphere:info:press', {}],
+      ])
+    },
+  )
+
+  it.each([
+    ['Activity', 'combined'],
+    ['Apps', 'apps'],
+  ])('opens beta feedback locked to Atmosphere from %s', (tab, metricTab) => {
+    const screen = renderScreen()
+    fireEvent.press(screen.getByRole('tab', {name: tab}))
+    expect(screen.queryByTestId('atmosphereFeedbackDialog')).toBeNull()
+
+    fireEvent.press(screen.getByTestId('atmosphereFeedbackButton'))
+    expect(screen.getByTestId('atmosphereFeedbackDialog')).toBeTruthy()
+    expect(screen.queryByTestId('aboutAtmosphereDialog')).toBeNull()
+    expect(
+      jest
+        .mocked(BetaFeaturesFeedbackDialog)
+        .mock.lastCall?.[0].betaFeatures.map(feature => feature.key),
+    ).toEqual(['atmosphere_screen:enable'])
+    expect(mockMetric).toHaveBeenCalledWith('atmosphere:feedback:open', {
+      tab: metricTab,
+    })
+    expect(mockMetric).toHaveBeenCalledWith('betaFeatures:feedback:open', {
+      betaFeatureKeys: ['atmosphere_screen:enable'],
+    })
+  })
+
+  it('defaults to Activity and switches between tabs', () => {
     const screen = renderScreen()
 
     expect(
       screen.getAllByRole('tab').map(tab => tab.props.accessibilityLabel),
-    ).toEqual(['Discover', 'Following', 'Explore', 'Apps'])
+    ).toEqual(['Activity', 'Apps'])
     expect(
-      screen.getByRole('tab', {name: 'Discover'}).props.accessibilityState,
+      screen.getByRole('tab', {name: 'Activity'}).props.accessibilityState,
     ).toEqual({selected: true})
-    expect(screen.getByTestId('atmosphereDiscoverTab')).toBeTruthy()
+    expect(screen.getByTestId('activityFeedTab')).toBeTruthy()
 
-    fireEvent.press(screen.getByRole('tab', {name: 'Following'}))
-    expect(screen.getByTestId('activityTab')).toBeTruthy()
-    expect(screen.queryByTestId('atmosphereDiscoverTab')).toBeNull()
-
-    fireEvent.press(screen.getByRole('tab', {name: 'Explore'}))
-    expect(screen.getByTestId('atmosphereExploreTab')).toBeTruthy()
-    expect(screen.queryByTestId('activityTab')).toBeNull()
-
-    // Explore's "See more apps" jumps to the Apps tab.
+    // Activity's "View all apps" jumps to the Apps tab.
     fireEvent.press(screen.getByRole('button', {name: 'See more apps'}))
     expect(
       screen.getByRole('tab', {name: 'Apps'}).props.accessibilityState,
     ).toEqual({selected: true})
     expect(screen.getByTestId('atmosphereAppsTab')).toBeTruthy()
+    expect(screen.queryByTestId('activityFeedTab')).toBeNull()
+
+    fireEvent.press(screen.getByRole('tab', {name: 'Activity'}))
+    expect(screen.getByTestId('activityFeedTab')).toBeTruthy()
+
+    expect(
+      mockMetric.mock.calls
+        .filter(([event]) => event === 'atmosphere:tab:displayed')
+        .map(([, payload]) => payload),
+    ).toEqual([
+      {tab: 'combined', reason: 'focus'},
+      {tab: 'apps', previousTab: 'combined', reason: 'seeMoreApps'},
+      {tab: 'combined', previousTab: 'apps', reason: 'tap'},
+    ])
   })
 })

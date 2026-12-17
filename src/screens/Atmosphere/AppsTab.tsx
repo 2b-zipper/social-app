@@ -4,16 +4,20 @@ import {useSharedValue, withTiming} from 'react-native-reanimated'
 import {useLingui} from '@lingui/react/macro'
 
 import {ErrorMessage} from '#/view/com/util/error/ErrorMessage'
+import {AppCardCompact} from '#/screens/Atmosphere/components/AppCard/AppCardCompact'
+import {useAtmosphereAppCategories} from '#/screens/Atmosphere/components/AppCard/appCategories'
 import {getAtmosphereApps} from '#/screens/Atmosphere/data/exploreData'
 import {useAtmosphereAppsQuery} from '#/screens/Atmosphere/data/useAtmosphereAppsQuery'
+import {getAppMetric} from '#/screens/Atmosphere/metrics/apps'
+import {useAtmosphereMetricContext} from '#/screens/Atmosphere/metrics/context'
+import {useLoadMetrics} from '#/screens/Atmosphere/metrics/useLoadMetrics'
 import {TabPills} from '#/screens/Notifications/components/TabPills'
 import {atoms as a, useTheme} from '#/alf'
 import * as Layout from '#/components/Layout'
 import {Loader} from '#/components/Loader'
 import {RefreshControl} from '#/components/RefreshControl'
 import {Text} from '#/components/Typography'
-import {AppCard} from './components/AppCard'
-import {useAtmosphereAppCategories} from './components/appCategories'
+import {useAnalytics} from '#/analytics'
 
 export function AtmosphereAppsTab() {
   const t = useTheme()
@@ -21,7 +25,14 @@ export function AtmosphereAppsTab() {
   const {data, isError, isPending, refetch} = useAtmosphereAppsQuery()
   const [selectedKey, setSelectedKey] = useState('all')
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const ax = useAnalytics()
+  const metricContext = useAtmosphereMetricContext()
   const dragProgress = useSharedValue(0)
+  const metrics = useLoadMetrics({
+    hasData: !!data,
+    isError,
+    itemCount: data ? getAtmosphereApps(data).length : 0,
+  })
 
   const categoryDefinitions = [
     {key: 'all', label: l`All`},
@@ -48,6 +59,7 @@ export function AtmosphereAppsTab() {
   }, [selectedIndex, dragProgress])
 
   async function onRefresh() {
+    metrics.logRefresh()
     setIsRefreshing(true)
     try {
       await refetch()
@@ -63,7 +75,9 @@ export function AtmosphereAppsTab() {
   const errorMessage = (
     <ErrorMessage
       message={l`Could not load Atmosphere content. Please try again.`}
-      onPressTryAgain={() => void refetch()}
+      onPressTryAgain={() => {
+        void refetch()
+      }}
     />
   )
 
@@ -109,12 +123,36 @@ export function AtmosphereAppsTab() {
           tabs={categories}
           selectedTab={activeKey}
           dragProgress={dragProgress}
-          onSelectTab={setSelectedKey}
+          onSelectTab={key => {
+            if (key === activeKey) return
+            if (metricContext) {
+              ax.metric('atmosphere:apps:categorySelected', {
+                ...metricContext,
+                category: key,
+                previousCategory: activeKey,
+                resultCount: getAtmosphereApps(
+                  data,
+                  key === 'all' ? undefined : key,
+                ).length,
+              })
+            }
+            setSelectedKey(key)
+          }}
           getAccessibilityHint={tab => l`Shows ${tab.label} apps`}
         />
         <View style={[a.gap_md, a.px_lg]}>
           {apps.length ? (
-            apps.map(app => <AppCard key={app.id} app={app} />)
+            apps.map((app, index) => (
+              <AppCardCompact
+                key={app.id}
+                app={app}
+                metric={getAppMetric({
+                  app,
+                  position: index,
+                  selectedCategory: activeKey,
+                })}
+              />
+            ))
           ) : (
             <Text
               style={[

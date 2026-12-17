@@ -32,15 +32,6 @@ const image = {
 
 /** Small synthetic response for schema, selection, and screen tests. */
 export const exploreResponseFixture = {
-  announcementBanner: {
-    id: 'banner',
-    title: 'Test announcement',
-    description: 'An announcement description',
-    url: 'https://example.com/announcement',
-    image: 'https://example.com/banner.jpg',
-    overlayColor: '#000000',
-    textColor: '#ffffff',
-  },
   articles: {
     items: [
       {
@@ -54,7 +45,7 @@ export const exploreResponseFixture = {
           publisher: publication,
           associatedProfiles: [author],
           likeCount: 1,
-          likers: [author],
+          viewer: {knownLikers: [author], knownLikerCount: 1},
         },
       },
       {
@@ -82,7 +73,7 @@ export const exploreResponseFixture = {
         associatedProfiles: [author],
         ...(index === 0 ? {photoCount: 42} : {}),
         likeCount: 2,
-        likers: [author],
+        viewer: {knownLikers: [author], knownLikerCount: 1},
       },
     })),
   },

@@ -27,6 +27,7 @@ export const styles = StyleSheet.create({
   },
   bottomBarWeb: {
     ...a.fixed,
+    zIndex: 1,
     flexDirection: 'row',
     paddingLeft: tokens.space.sm,
     paddingRight: tokens.space.sm,

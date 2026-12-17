@@ -89,6 +89,22 @@ export function getFeatures() {
 
 export function getFeatureDescription(feature: Features, i18n: I18n) {
   switch (feature) {
+    case Features.AtmosphereScreenEnable:
+      return {
+        key: feature,
+        name: i18n._(
+          msg({
+            message: 'Atmosphere Screen',
+            comment: 'Name for a feature flag',
+          }),
+        ),
+        description: i18n._(
+          msg({
+            message: 'Explore apps and activity from across the Atmosphere.',
+            comment: 'Description of a feature flag (Atmosphere Screen)',
+          }),
+        ),
+      }
     case Features.PostFeedKnownLikersEnable:
       return {
         key: feature,
@@ -122,6 +138,59 @@ export function getFeatureDescription(feature: Features, i18n: I18n) {
               'Save your position in the Following feed between sessions. New posts wait above you until you’re ready to view them.',
             comment:
               'Description of a feature flag (Keep your place in the Following feed)',
+          }),
+        ),
+      }
+    case Features.PostViewCountsEnable:
+      return {
+        key: feature,
+        name: i18n._(
+          msg({
+            message: 'Post view counts',
+            comment: 'Name for a feature flag',
+          }),
+        ),
+        description: i18n._(
+          msg({
+            message: 'See how often your posts were seen.',
+            comment: 'Description of a feature flag (Post view counts)',
+          }),
+        ),
+      }
+    case Features.PostEditingEnable:
+      return {
+        key: feature,
+        name: i18n._(
+          msg({
+            message: 'Edit posts',
+            comment: 'Name for a feature flag',
+          }),
+        ),
+        description: i18n._(
+          msg({
+            message:
+              'Fix a typo or add alt text in the first five minutes after posting.',
+            comment: 'Description of a feature flag (Edit posts)',
+          }),
+        ),
+      }
+    case Features.WebListVirtualizationEnable:
+      // Only the web List is affected; native lists are already virtualized
+      if (!env.IS_WEB) return null
+      return {
+        key: feature,
+        name: i18n._(
+          msg({
+            message: 'Feed rendering improvements',
+            comment: 'Name for a feature flag',
+          }),
+        ),
+        description: i18n._(
+          msg({
+            message:
+              'Feeds and lists keep only nearby posts in the page, so performance stays steady however far you scroll.',
+            comment:
+              'Description of a feature flag (Feed rendering improvements)',
           }),
         ),
       }

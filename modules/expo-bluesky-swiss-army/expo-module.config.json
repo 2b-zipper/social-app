@@ -8,7 +8,8 @@
       "ExpoBlueskyVisibilityViewModule",
       "ExpoPlatformInfoModule",
       "ExpoBlueskyNotificationSettingsModule",
-      "ExpoBlueskyWidgetInfoModule"
+      "ExpoBlueskyWidgetInfoModule",
+      "ExpoBlueskyInstagramStoryModule"
     ]
   },
   "android": {
@@ -20,7 +21,9 @@
       "expo.modules.blueskyswissarmy.platforminfo.ExpoPlatformInfoModule",
       "expo.modules.blueskyswissarmy.share.ExpoBlueskyShareModule",
       "expo.modules.blueskyswissarmy.widgetinfo.ExpoBlueskyWidgetInfoModule",
-      "expo.modules.blueskyswissarmy.m3e.ExpoM3EModule"
+      "expo.modules.blueskyswissarmy.widgetinfo.ExpoBlueskyWidgetInfoModule",
+      "expo.modules.blueskyswissarmy.m3e.ExpoM3EModule",
+      "expo.modules.blueskyswissarmy.instagramstory.ExpoBlueskyInstagramStoryModule"
     ]
   }
 }

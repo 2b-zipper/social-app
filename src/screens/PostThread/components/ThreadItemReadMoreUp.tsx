@@ -30,6 +30,7 @@ export const ThreadItemReadMoreUp = memo(function ThreadItemReadMoreUp({
       style={[
         a.gap_xs,
         {
+          marginHorizontal: 8,
           paddingTop: OUTER_SPACE,
           paddingHorizontal: OUTER_SPACE,
         },

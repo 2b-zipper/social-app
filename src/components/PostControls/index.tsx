@@ -9,7 +9,6 @@ import {AnimatedLikeIcon} from '#/lib/custom-animations/LikeIcon'
 import {useOpenComposer} from '#/lib/hooks/useOpenComposer'
 import {isBypassedBlockPost} from '#/lib/moderation/bypassBlocks'
 import {type Shadow} from '#/state/cache/types'
-import {useFeedFeedbackContext} from '#/state/feed-feedback'
 import {useAllowBlockedInteractions} from '#/state/preferences'
 import {
   usePostLikeMutationQueue,
@@ -20,12 +19,14 @@ import {
   ProgressGuideAction,
   useProgressGuideControls,
 } from '#/state/shell/progress-guide'
+import {type ThreadItemPostNumbering} from '#/screens/PostThread/components/ThreadItemPostNumber'
 import {atoms as a, useBreakpoints, useTheme} from '#/alf'
 import {Reply_Stroke2_Corner0_Rounded as Bubble} from '#/components/icons/Reply'
 import {useFormatPostStatCount} from '#/components/PostControls/util'
 import * as Skele from '#/components/Skeleton'
 import * as Toast from '#/components/Toast'
 import {useAnalytics} from '#/analytics'
+import {useFeedItemFeedback} from '#/features/feedFeedback'
 import {type app} from '#/lexicons'
 import {BookmarkButton} from './BookmarkButton'
 import {
@@ -42,15 +43,13 @@ let PostControls = ({
   post,
   record,
   richText,
-  feedContext,
-  reqId,
   style,
   onPressReply,
   onPostReply,
   logContext,
   threadgateRecord,
+  postNumbering,
   onShowLess,
-  viaRepost,
   variant,
   forceGoogleTranslate,
 }: {
@@ -58,15 +57,14 @@ let PostControls = ({
   post: Shadow<app.bsky.feed.defs.PostView>
   record: app.bsky.feed.post.Main
   richText: RichTextAPI
-  feedContext?: string | undefined
-  reqId?: string | undefined
   style?: StyleProp<ViewStyle>
   onPressReply: () => void
   onPostReply?: (postUri: string | undefined) => void
   logContext: 'FeedItem' | 'PostThreadItem' | 'Post' | 'ImmersiveVideo'
   threadgateRecord?: app.bsky.feed.threadgate.Main
+  /** Where the post sits in its author's thread, for sharing it as an image. */
+  postNumbering?: ThreadItemPostNumbering
   onShowLess?: (interaction: app.bsky.feed.defs.Interaction) => void
-  viaRepost?: {uri: string; cid: string}
   variant?: 'compact' | 'normal' | 'large'
   forceGoogleTranslate?: boolean
 }): React.ReactNode => {
@@ -74,21 +72,21 @@ let PostControls = ({
   const t = useTheme()
   const {t: l} = useLingui()
   const {openComposer} = useOpenComposer()
-  const {feedDescriptor} = useFeedFeedbackContext()
+  const feedItem = useFeedItemFeedback()
+  const {feedDescriptor} = feedItem
   const [queueLike, queueUnlike] = usePostLikeMutationQueue(
     post,
-    viaRepost,
+    feedItem.item?.via,
     feedDescriptor,
     logContext,
   )
   const [queueRepost, queueUnrepost] = usePostRepostMutationQueue(
     post,
-    viaRepost,
+    feedItem.item?.via,
     feedDescriptor,
     logContext,
   )
   const requireAuth = useRequireAuth()
-  const {sendInteraction} = useFeedFeedbackContext()
   const {captureAction} = useProgressGuideControls()
   const isBlocked = Boolean(
     post.author.viewer?.blocking ||
@@ -116,12 +114,7 @@ let PostControls = ({
     try {
       setHasLikeIconBeenToggled(true)
       if (!existingLike) {
-        sendInteraction({
-          item: post.uri,
-          event: 'app.bsky.feed.defs#interactionLike',
-          feedContext,
-          reqId,
-        })
+        feedItem.send('app.bsky.feed.defs#interactionLike')
         captureAction(ProgressGuideAction.Like)
         await queueLike()
       } else {
@@ -146,12 +139,7 @@ let PostControls = ({
     const existingRepost = post.viewer?.repost
     try {
       if (!existingRepost) {
-        sendInteraction({
-          item: post.uri,
-          event: 'app.bsky.feed.defs#interactionRepost',
-          feedContext,
-          reqId,
-        })
+        feedItem.send('app.bsky.feed.defs#interactionRepost')
         await queueRepost()
       } else {
         await queueUnrepost()
@@ -172,12 +160,7 @@ let PostControls = ({
       return
     }
 
-    sendInteraction({
-      item: post.uri,
-      event: 'app.bsky.feed.defs#interactionQuote',
-      feedContext,
-      reqId,
-    })
+    feedItem.send('app.bsky.feed.defs#interactionQuote')
     ax.metric('post:clickQuotePost', {
       uri: post.uri,
       authorDid: post.author.did,
@@ -192,12 +175,7 @@ let PostControls = ({
   }
 
   const onShare = () => {
-    sendInteraction({
-      item: post.uri,
-      event: 'app.bsky.feed.defs#interactionShare',
-      feedContext,
-      reqId,
-    })
+    feedItem.send('app.bsky.feed.defs#interactionShare')
   }
 
   const secondaryControlSpacingStyles = useSecondaryControlSpacingStyles({
@@ -346,6 +324,7 @@ let PostControls = ({
           richText={richText}
           timestamp={post.indexedAt}
           threadgateRecord={threadgateRecord}
+          postNumbering={postNumbering}
           onShare={onShare}
           hitSlop={{
             left: secondaryControlSpacingStyles.gap / 2,
@@ -356,8 +335,6 @@ let PostControls = ({
         <PostMenuButton
           testID="postDropdownBtn"
           post={post}
-          postFeedContext={feedContext}
-          postReqId={reqId}
           big={big}
           record={record}
           richText={richText}

@@ -10,6 +10,7 @@ import {
 } from '#/state/queries/usePostThread'
 import {
   LINEAR_AVI_WIDTH,
+  OUTER_SPACE,
   REPLY_LINE_WIDTH,
   TREE_AVI_WIDTH,
   TREE_INDENT,
@@ -59,7 +60,7 @@ export const ThreadItemReadMore = memo(function ThreadItemReadMore({
           {
             marginLeft: isTreeView
               ? TREE_INDENT + TREE_AVI_WIDTH / 2 - 1
-              : (LINEAR_AVI_WIDTH - REPLY_LINE_WIDTH) / 2 + 16,
+              : (LINEAR_AVI_WIDTH - REPLY_LINE_WIDTH) / 2 + OUTER_SPACE + 8,
             borderLeftWidth: 2,
             borderBottomWidth: 2,
             borderBottomLeftRadius: a.rounded_sm.borderRadius,

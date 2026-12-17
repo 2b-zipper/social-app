@@ -102,9 +102,15 @@ export type ReportDialogProps = {
   control: Dialog.DialogOuterProps['control']
   subject: ParsedReportSubject
   /**
-   * Called if the report was successfully submitted.
+   * Show a success toast after closing. Defaults to false; enable when the
+   * caller has no follow-up dialog that already confirms success.
    */
-  onAfterSubmit?: () => void
+  showSuccessToast?: boolean
+  /**
+   * Called if the report was successfully submitted, with the reason the user
+   * picked.
+   */
+  onAfterSubmit?: (report: {reason: string | undefined}) => void
   /**
    * Called after the dialog finishes closing.
    */

@@ -18,6 +18,7 @@ import {useHaptics} from '#/lib/haptics'
 import {useNonReactiveCallback} from '#/lib/hooks/useNonReactiveCallback'
 import {atoms as a, useTheme} from '#/alf'
 import * as m3e from '#/alf/m3e'
+import {type Props as SVGIconProps} from '#/components/icons/common'
 import {
   Button,
   type ButtonProps,
@@ -250,6 +251,28 @@ export function ItemText({style, ...props}: ButtonTextProps) {
       ]}
     />
   )
+}
+
+/**
+ * An icon before an item's text, colored to match it.
+ */
+export function ItemIcon({
+  icon: Icon,
+}: {
+  icon: React.ComponentType<SVGIconProps>
+}) {
+  const t = useTheme()
+  const ctx = useContext(InternalItemContext)
+  if (!ctx)
+    throw new Error(
+      'SegmentedControl.ItemIcon must be used within a SegmentedControl.Item',
+    )
+  const color = ctx.active
+    ? m3e.colors(t).onSecondaryContainer
+    : ctx.focused || ctx.hovered || ctx.pressed
+      ? t.atoms.text_contrast_medium.color
+      : t.atoms.text_contrast_low.color
+  return <Icon size="sm" fill={color} />
 }
 
 function Slider({x, width}: {x: number; width: number}) {

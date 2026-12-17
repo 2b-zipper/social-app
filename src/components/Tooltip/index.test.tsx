@@ -6,6 +6,7 @@ import * as Portal from '#/components/Portal'
 import * as Tooltip from '#/components/Tooltip/index'
 
 const mockCompletions: Array<() => void> = []
+const mockOnVisibleChange = jest.fn()
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react')
@@ -49,10 +50,22 @@ jest.mock('#/state/global-gesture-events', () => ({
     children,
 }))
 
-function Fixture({visible}: {visible: boolean}) {
+function Fixture({
+  visible,
+  maxWidth,
+  modal,
+}: {
+  visible: boolean
+  maxWidth?: number
+  modal?: boolean
+}) {
   return (
     <Portal.Provider>
-      <Tooltip.Outer visible={visible} onVisibleChange={() => {}}>
+      <Tooltip.Outer
+        visible={visible}
+        maxWidth={maxWidth}
+        modal={modal}
+        onVisibleChange={mockOnVisibleChange}>
         <Tooltip.Target>
           <Text>Target</Text>
         </Tooltip.Target>
@@ -65,14 +78,16 @@ function Fixture({visible}: {visible: boolean}) {
   )
 }
 
-function setup() {
-  const result = render(<Fixture visible={false} />)
+function setup({maxWidth, modal}: {maxWidth?: number; modal?: boolean} = {}) {
+  const result = render(
+    <Fixture visible={false} maxWidth={maxWidth} modal={modal} />,
+  )
   const target = result.UNSAFE_getByType(Tooltip.Target).findByType(View)
   jest
     .spyOn(target.instance as React.ComponentRef<typeof View>, 'measure')
     .mockImplementation(callback => callback(0, 0, 100, 20, 40, 100))
   fireEvent(target, 'layout', {nativeEvent: {layout: {width: 100, height: 20}}})
-  result.rerender(<Fixture visible />)
+  result.rerender(<Fixture visible maxWidth={maxWidth} modal={modal} />)
   expect(result.getByLabelText('Explanation')).toBeTruthy()
   return result
 }
@@ -88,6 +103,42 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockCompletions.length = 0
 })
+
+it.each([
+  {modal: undefined, expected: true},
+  {modal: true, expected: true},
+  {modal: false, expected: false},
+])(
+  'uses accessibility modality $expected for modal=$modal',
+  ({modal, expected}) => {
+    const result = setup({modal})
+    expect(result.getByLabelText('Explanation')).toHaveProp(
+      'accessibilityViewIsModal',
+      expected,
+    )
+    result.rerender(<Fixture visible={false} modal={modal} />)
+    expect(
+      result.getByLabelText('Explanation', {includeHiddenElements: true}),
+    ).toHaveProp('accessibilityViewIsModal', false)
+  },
+)
+
+it.each([undefined, false])(
+  'requests dismissal on accessibility escape and ignores it while closing (modal=%s)',
+  modal => {
+    const result = setup({modal})
+    fireEvent(result.getByLabelText('Explanation'), 'accessibilityEscape')
+    expect(mockOnVisibleChange).toHaveBeenCalledTimes(1)
+    expect(mockOnVisibleChange).toHaveBeenCalledWith(false)
+
+    result.rerender(<Fixture visible={false} modal={modal} />)
+    fireEvent(
+      result.getByLabelText('Explanation', {includeHiddenElements: true}),
+      'accessibilityEscape',
+    )
+    expect(mockOnVisibleChange).toHaveBeenCalledTimes(1)
+  },
+)
 
 it('keeps the closing bubble mounted until its animation finishes', () => {
   const result = setup()
@@ -109,4 +160,12 @@ it('ignores a queued close completion after reopening', () => {
   result.rerender(<Fixture visible />)
   act(() => mockCompletions.forEach(callback => callback()))
   expect(result.getByLabelText('Explanation')).toBeTruthy()
+})
+
+it.each([
+  {maxWidth: undefined, expected: 240},
+  {maxWidth: 272, expected: 272},
+])('uses a bubble width of $expected', ({maxWidth, expected}) => {
+  const result = setup({maxWidth})
+  expect(result.getByLabelText('Explanation')).toHaveStyle({width: expected})
 })
