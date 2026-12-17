@@ -133,6 +133,54 @@ async function attemptGeminiTranslation(
   }
 }
 
+async function attemptGoogleApiTranslation(
+  input: string,
+  targetLangCodeOriginal: string,
+  sourceLangCodeOriginal?: string,
+  possibleSourceLanguages?: string[],
+): Promise<{
+  translatedText: string
+  targetLanguage: string
+  sourceLanguage: TranslationTaskResult['sourceLanguage']
+}> {
+  const sl = sourceLangCodeOriginal || 'auto'
+  const tl = targetLangCodeOriginal || 'ja'
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+    sl,
+  )}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(input)}`
+  const res = await fetch(url)
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`)
+  }
+  const data = (await res.json()) as [
+    Array<[string, string]> | null,
+    unknown,
+    string | undefined,
+  ]
+  const translatedText =
+    data?.[0]
+      ?.map(chunk => chunk?.[0] ?? '')
+      .join('')
+      .trim() ?? ''
+
+  if (!translatedText) {
+    throw new Error(E_EMPTY_RESULT)
+  }
+
+  const detectedSource =
+    sourceLangCodeOriginal ??
+    (typeof data?.[2] === 'string' ? data[2] : undefined) ??
+    possibleSourceLanguages?.[0] ??
+    guessLanguage(input) ??
+    null
+
+  return {
+    translatedText,
+    targetLanguage: targetLangCodeOriginal,
+    sourceLanguage: detectedSource,
+  }
+}
+
 /**
  * Native translation hook. Attempts on-device translation using Apple
  * Translation (iOS 18+) or Google ML Kit (Android).
@@ -273,10 +321,9 @@ export function Provider({children}: React.PropsWithChildren<unknown>) {
       },
       {key, forceGoogleTranslate},
     ) => {
-      const shouldForceGoogleTranslate =
-        Boolean(
-          forceGoogleTranslateOverride ?? forceGoogleTranslate ?? false,
-        ) || engine === 'google'
+      const shouldForceGoogleTranslate = Boolean(
+        forceGoogleTranslateOverride ?? forceGoogleTranslate ?? false,
+      )
 
       ax.metric('translate', {
         os: Platform.OS,
@@ -286,7 +333,10 @@ export function Provider({children}: React.PropsWithChildren<unknown>) {
         googleTranslate: shouldForceGoogleTranslate,
       })
 
-      if (shouldForceGoogleTranslate || !IS_TRANSLATION_SUPPORTED) {
+      if (
+        shouldForceGoogleTranslate ||
+        (engine !== 'google' && !IS_TRANSLATION_SUPPORTED)
+      ) {
         await googleTranslate(
           text,
           expectedTargetLanguage,
@@ -304,18 +354,25 @@ export function Provider({children}: React.PropsWithChildren<unknown>) {
       }))
       try {
         const result =
-          engine === 'gemini'
-            ? await attemptGeminiTranslation(
+          engine === 'google'
+            ? await attemptGoogleApiTranslation(
                 text,
                 expectedTargetLanguage,
                 expectedSourceLanguage,
-                langPrefs.appLanguage,
+                possibleSourceLanguages,
               )
-            : await attemptTranslation(
-                text,
-                expectedTargetLanguage,
-                expectedSourceLanguage,
-              )
+            : engine === 'gemini'
+              ? await attemptGeminiTranslation(
+                  text,
+                  expectedTargetLanguage,
+                  expectedSourceLanguage,
+                  langPrefs.appLanguage,
+                )
+              : await attemptTranslation(
+                  text,
+                  expectedTargetLanguage,
+                  expectedSourceLanguage,
+                )
         ax.metric('translate:result', {
           success: true,
           os: Platform.OS,
@@ -354,21 +411,26 @@ export function Provider({children}: React.PropsWithChildren<unknown>) {
           resultTargetLanguage: null,
           textLength: text.length,
         })
-        let errorMessage = l`Device failed to translate :(`
-        if (e.message === E_SAME_AS_SOURCE_LANGUAGE) {
-          errorMessage = l`Translation to the same language is unavailable on your device.`
-        }
-        if (e.message === E_EMPTY_RESULT) {
-          errorMessage = l`No translation received from your device.`
-        }
-        if (
-          expectedSourceLanguage &&
-          e.message.includes(E_INVALID_SOURCE_LANGUAGE)
-        ) {
-          errorMessage = l`${codeToLanguageName(
-            expectedSourceLanguage,
-            langPrefs.appLanguage,
-          )} is not supported by your device.`
+        let errorMessage =
+          engine === 'google'
+            ? l`Translation failed. Please try again.`
+            : l`Device failed to translate :(`
+        if (engine !== 'google') {
+          if (e.message === E_SAME_AS_SOURCE_LANGUAGE) {
+            errorMessage = l`Translation to the same language is unavailable on your device.`
+          }
+          if (e.message === E_EMPTY_RESULT) {
+            errorMessage = l`No translation received from your device.`
+          }
+          if (
+            expectedSourceLanguage &&
+            e.message.includes(E_INVALID_SOURCE_LANGUAGE)
+          ) {
+            errorMessage = l`${codeToLanguageName(
+              expectedSourceLanguage,
+              langPrefs.appLanguage,
+            )} is not supported by your device.`
+          }
         }
         if (!IS_ANDROID) {
           LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)

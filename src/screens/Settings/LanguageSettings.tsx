@@ -321,7 +321,7 @@ export function LanguageSettingsScreen({}: Props) {
               <Trans>
                 On device translates offline but is the least accurate. Gemini
                 Nano also runs offline and reads more naturally, but is slower.
-                Google Translate opens the post in the Google Translate app.
+                Google Translate translates in-app online.
               </Trans>
             </Text>
           </SettingsList.Group>
