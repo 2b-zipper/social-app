@@ -35,9 +35,9 @@ export const M3_EXPRESSIVE_PALETTE = {
   primary_600: '#1D41E0',
   primary_700: '#1131B8',
   primary_800: '#09238F',
-  primary_900: '#051766',
-  primary_950: '#031047',
-  primary_975: '#020A30',
+  primary_900: '#10246E',
+  primary_950: '#0C1A52',
+  primary_975: '#08123B',
 }
 
 export const M3_EXPRESSIVE_SUBDUED_PALETTE = {
@@ -67,9 +67,9 @@ export const M3_EXPRESSIVE_SUBDUED_PALETTE = {
   primary_600: '#2447E5',
   primary_700: '#1636BD',
   primary_800: '#0D2894',
-  primary_900: '#081B6B',
-  primary_950: '#05134D',
-  primary_975: '#030C36',
+  primary_900: '#142975',
+  primary_950: '#0E1F5A',
+  primary_975: '#0A1642',
 }
 
 export function toAmoledPalette(palette: Palette): Palette {

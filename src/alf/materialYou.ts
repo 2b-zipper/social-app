@@ -130,6 +130,7 @@ const SHADES = [
 const OFFSET = 1
 
 const LIGHTEST_TONE = TONES.indexOf('100')
+const DARKEST_TONE = TONES.indexOf('900')
 
 function applyAccent(
   palette: Palette,
@@ -139,12 +140,18 @@ function applyAccent(
   const next: Palette = {...palette}
   SHADES.forEach((shade, i) => {
     const tone =
-      TONES[Math.min(TONES.length - 1, Math.max(LIGHTEST_TONE, i + OFFSET))]
+      TONES[Math.min(DARKEST_TONE, Math.max(LIGHTEST_TONE, i + OFFSET))]
     const color = accent[tone]
     if (color) {
       next[shade] = color
     }
   })
+
+  if (accent['900']) {
+    next.primary_900 = lighten(accent['900'], subdued ? 7 : 6)
+    next.primary_950 = lighten(accent['900'], subdued ? 5 : 4)
+    next.primary_975 = accent['900']
+  }
 
   next.contrast_0 = accent.n1_10 ? lighten(accent.n1_10, 2) : next.contrast_0
   next.contrast_25 = accent.n1_50 ?? next.contrast_25

@@ -42,14 +42,12 @@ export function useItemContext() {
 }
 
 /**
- * The background colour of a row, tinted while unread. Dim uses design's own
- * tint, which isn't in its palette: its `primary_25` barely shows against
- * its background.
+ * The background colour of a row, tinted while unread.
  */
 export function useRowBackgroundColor(isRead: boolean) {
   const t = useTheme()
   if (isRead) return t.atoms.bg_contrast_25.backgroundColor
-  return t.name === 'dim' ? '#071F40' : t.palette.primary_50
+  return t.scheme === 'dark' ? t.palette.primary_100 : t.palette.primary_50
 }
 
 /**
